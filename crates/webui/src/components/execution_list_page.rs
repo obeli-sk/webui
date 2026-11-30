@@ -36,6 +36,11 @@ pub struct ExecutionQuery {
     pub show_derived: bool,
     #[serde(default)]
     pub show_details: bool,
+    /// Webhook executions are hidden unless set, or unless the filter targets specific
+    /// executions (ID prefix, function or component).
+    #[serde(default)]
+    pub show_webhooks: bool,
+    pub upgrade: Option<UpgradeFilter>,
     pub execution_id_prefix: Option<String>,
     pub ffqn_prefix: Option<String>,
     pub component_digest: Option<String>,
@@ -47,6 +52,35 @@ pub struct ExecutionQuery {
     pub direction: Option<Direction>,
     #[serde(default)]
     pub include_cursor: bool,
+}
+
+/// Unfinished executions left behind by a redeploy, relative to the active deployment.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpgradeFilter {
+    /// Component digest is not part of the active deployment.
+    Outdated,
+    /// Auto-upgrade to the active deployment failed.
+    UpgradeFailed,
+}
+
+impl UpgradeFilter {
+    fn as_str(self) -> &'static str {
+        match self {
+            UpgradeFilter::Outdated => "outdated",
+            UpgradeFilter::UpgradeFailed => "upgrade_failed",
+        }
+    }
+}
+
+impl ExecutionQuery {
+    /// Webhooks are hidden only when the filter does not already target specific executions.
+    fn hides_webhooks(&self) -> bool {
+        !self.show_webhooks
+            && self.execution_id_prefix.is_none()
+            && self.ffqn_prefix.is_none()
+            && self.component_digest.is_none()
+    }
 }
 
 /// Execution state filter, using the same buckets as the deployment summary.
@@ -680,6 +714,15 @@ pub fn execution_list_page() -> Html {
                             .to_string(),
                         ),
                     ];
+                    if query_params.hides_webhooks() {
+                        rest_query.push((
+                            "exclude_component_type",
+                            ComponentType::WebhookEndpoint.to_string(),
+                        ));
+                    }
+                    if let Some(upgrade) = query_params.upgrade {
+                        rest_query.push((upgrade.as_str(), "true".to_string()));
+                    }
                     if let Some(cursor) = query_params.cursor {
                         rest_query.push(("cursor", cursor));
                     }
@@ -762,6 +805,38 @@ pub fn execution_list_page() -> Html {
             let input: web_sys::HtmlInputElement = e.target_unchecked_into();
             let mut new_query = query.clone();
             new_query.show_derived = input.checked();
+            let _ = navigator.push_with_query(&Route::ExecutionList, &new_query);
+        })
+    };
+
+    let on_toggle_webhooks = {
+        let navigator = navigator.clone();
+        let query = query.clone();
+        Callback::from(move |e: Event| {
+            let input: web_sys::HtmlInputElement = e.target_unchecked_into();
+            let mut new_query = query.clone();
+            new_query.show_webhooks = input.checked();
+            new_query.cursor = None;
+            new_query.direction = None;
+            new_query.include_cursor = false;
+            let _ = navigator.push_with_query(&Route::ExecutionList, &new_query);
+        })
+    };
+
+    let on_upgrade_change = {
+        let navigator = navigator.clone();
+        let query = query.clone();
+        Callback::from(move |e: Event| {
+            let select: web_sys::HtmlSelectElement = e.target_unchecked_into();
+            let mut new_query = query.clone();
+            new_query.upgrade = match select.value().as_str() {
+                "outdated" => Some(UpgradeFilter::Outdated),
+                "upgrade_failed" => Some(UpgradeFilter::UpgradeFailed),
+                _ => None,
+            };
+            new_query.cursor = None;
+            new_query.direction = None;
+            new_query.include_cursor = false;
             let _ = navigator.push_with_query(&Route::ExecutionList, &new_query);
         })
     };
@@ -941,7 +1016,9 @@ pub fn execution_list_page() -> Html {
             + usize::from(query.ffqn_prefix.is_some())
             + usize::from(query.component_digest.is_some())
             + usize::from(query.deployment_id.is_some())
-            + usize::from(query.status.is_some());
+            + usize::from(query.status.is_some())
+            + usize::from(query.show_webhooks)
+            + usize::from(query.upgrade.is_some());
 
         let newer_page_query = if let Some(exe) = response.first() {
             let mut query = query.clone();
@@ -1092,6 +1169,20 @@ pub fn execution_list_page() -> Html {
                             />
                             <span>{"Include derived"}</span>
                         </label>
+                        <label
+                            class="filter-toggle"
+                            title={(!query.show_webhooks && !query.hides_webhooks()).then_some(
+                                "Webhooks are shown while filtering by execution ID, function or component"
+                            )}
+                        >
+                            <input
+                                type="checkbox"
+                                checked={!query.hides_webhooks()}
+                                disabled={!query.show_webhooks && !query.hides_webhooks()}
+                                onchange={on_toggle_webhooks}
+                            />
+                            <span>{"Include webhooks"}</span>
+                        </label>
                         <label class="filter-toggle">
                             <input
                                 type="checkbox"
@@ -1156,7 +1247,26 @@ pub fn execution_list_page() -> Html {
                                 </>}
                             }}
                         </select>
-
+                        <select
+                            onchange={on_upgrade_change}
+                            title="Unfinished executions compared to the active deployment"
+                        >
+                            <option value="" selected={query.upgrade.is_none()}>{"Any version"}</option>
+                            <option
+                                value="outdated"
+                                selected={query.upgrade == Some(UpgradeFilter::Outdated)}
+                                title="Component is not part of the active deployment"
+                            >
+                                {"Outdated"}
+                            </option>
+                            <option
+                                value="upgrade_failed"
+                                selected={query.upgrade == Some(UpgradeFilter::UpgradeFailed)}
+                                title="Auto-upgrade to the active deployment failed"
+                            >
+                                {"Upgrade failed"}
+                            </option>
+                        </select>
                     </div>
                     <div class="execution-filter-actions">
                         <button class="filter-apply" onclick={&on_apply_filters}>{"Apply filters"}</button>

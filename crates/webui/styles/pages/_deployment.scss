@@ -161,6 +161,16 @@
         color: $color-accent-yellow;
         font-size: $font-size-sm;
     }
+
+    .outdated-count {
+        color: $color-accent-orange;
+        font-size: $font-size-sm;
+    }
+
+    .upgrade-failed-count {
+        color: $color-status-error;
+        font-size: $font-size-sm;
+    }
 }
 
 @media (max-width: 760px) {
