@@ -1,14 +1,14 @@
 use crate::{
     app::Route,
     components::{
-        execution_list_page::{ExecutionQuery, StatusFilter, StatusFilterList},
+        execution_list_page::{ExecutionQuery, StatusFilter, StatusFilterList, UpgradeFilter},
         notification::{Notification, NotificationContext},
     },
     rest,
 };
 use concepts::prefixed_ulid::DeploymentId;
 use log::error;
-use rest_types::deployment::DeploymentStateSer;
+use rest_types::deployment::{DeploymentStateSer, DeploymentStatusSer};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
@@ -85,15 +85,7 @@ pub fn deployment_executions(
             + summary.finished_ok
             + summary.finished_error
             + summary.finished_execution_failure;
-        let count_metric = |label: &'static str,
-                            count: u32,
-                            status: Option<StatusFilterList>| {
-            let query = ExecutionQuery {
-                deployment_id: Some(deployment_id.to_string()),
-                status,
-                show_derived: *show_derived,
-                ..Default::default()
-            };
+        let link_metric = |label: &'static str, count: u32, query: ExecutionQuery| {
             html! {
                 <div class={classes!("execution-metric", (count == 0).then_some("empty"))}>
                     <span>{label}</span>
@@ -109,6 +101,33 @@ pub fn deployment_executions(
                 </div>
             }
         };
+        let count_metric = |label: &'static str, count: u32, status: Option<StatusFilterList>| {
+            link_metric(
+                label,
+                count,
+                ExecutionQuery {
+                    deployment_id: Some(deployment_id.to_string()),
+                    status,
+                    show_derived: *show_derived,
+                    show_webhooks: true,
+                    ..Default::default()
+                },
+            )
+        };
+        // Outdated executions belong to older deployments, so the links do not filter by this one.
+        let upgrade_metric = |label: &'static str, count: u32, upgrade: UpgradeFilter| {
+            link_metric(
+                label,
+                count,
+                ExecutionQuery {
+                    upgrade: Some(upgrade),
+                    show_derived: *show_derived,
+                    show_webhooks: true,
+                    ..Default::default()
+                },
+            )
+        };
+        let is_active = summary.status == DeploymentStatusSer::Active;
         html! {
             <div class="deployment-execution-summary">
                 { count_metric("Total", total, None) }
@@ -119,6 +138,10 @@ pub fn deployment_executions(
                 { count_metric("Successful", summary.finished_ok, Some(StatusFilterList::single(StatusFilter::FinishedOk))) }
                 { count_metric("Errors", summary.finished_error, Some(StatusFilterList::single(StatusFilter::FinishedError))) }
                 { count_metric("Failures", summary.finished_execution_failure, Some(StatusFilterList::single(StatusFilter::FinishedExecutionFailure))) }
+                if is_active {
+                    { upgrade_metric("Outdated", summary.outdated, UpgradeFilter::Outdated) }
+                    { upgrade_metric("Upgrade failed", summary.upgrade_failed, UpgradeFilter::UpgradeFailed) }
+                }
             </div>
         }
     });

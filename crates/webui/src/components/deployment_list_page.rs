@@ -1,7 +1,7 @@
 use crate::{
     app::{AppState, Route},
     components::{
-        execution_list_page::{ExecutionQuery, StatusFilterList},
+        execution_list_page::{ExecutionQuery, StatusFilterList, UpgradeFilter},
         notification::{Notification, NotificationContext},
         pagination::page_link,
         time_display::{TimeDisplayControl, TimeMode, Timestamp},
@@ -232,6 +232,8 @@ pub fn deployment_list_page() -> Html {
                     finished_ok,
                     finished_error,
                     finished_execution_failure,
+                    outdated,
+                    upgrade_failed,
                     ..
                 } = *deployment_summary;
                 let in_progress = locked + pending + blocked;
@@ -246,11 +248,23 @@ pub fn deployment_list_page() -> Html {
                     + finished_execution_failure;
                 let all_executions_query = ExecutionQuery {
                     deployment_id: Some(deployment_id.to_string()),
+                    show_webhooks: true,
                     ..Default::default()
                 };
                 let in_progress_query = ExecutionQuery {
                     deployment_id: Some(deployment_id.to_string()),
                     status: Some(StatusFilterList::in_progress()),
+                    show_webhooks: true,
+                    ..Default::default()
+                };
+                let outdated_query = ExecutionQuery {
+                    upgrade: Some(UpgradeFilter::Outdated),
+                    show_webhooks: true,
+                    ..Default::default()
+                };
+                let upgrade_failed_query = ExecutionQuery {
+                    upgrade: Some(UpgradeFilter::UpgradeFailed),
+                    show_webhooks: true,
                     ..Default::default()
                 };
 
@@ -329,6 +343,24 @@ pub fn deployment_list_page() -> Html {
                                     query={in_progress_query}
                                 >
                                     {in_progress}{" in progress"}
+                                </Link<Route, ExecutionQuery>>
+                            }
+                            if outdated > 0 {
+                                <Link<Route, ExecutionQuery>
+                                    classes="outdated-count"
+                                    to={Route::ExecutionList}
+                                    query={outdated_query}
+                                >
+                                    {outdated}{" outdated"}
+                                </Link<Route, ExecutionQuery>>
+                            }
+                            if upgrade_failed > 0 {
+                                <Link<Route, ExecutionQuery>
+                                    classes="upgrade-failed-count"
+                                    to={Route::ExecutionList}
+                                    query={upgrade_failed_query}
+                                >
+                                    {upgrade_failed}{" upgrade failed"}
                                 </Link<Route, ExecutionQuery>>
                             }
                         </div>
